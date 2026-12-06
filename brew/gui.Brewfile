@@ -15,3 +15,4 @@ cask "kicad"
 
 # Mac App Store
 mas "Xcode", id: 497799835  # Unity の iOS / Mac ビルドに必要。容量が大きく時間がかかる
+cask "epic-games"
