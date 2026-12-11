@@ -12,3 +12,12 @@ font-size = 14
 
 # テーマ（OS のライト/ダークモードに自動追従）
 theme = light:Catppuccin Latte,dark:Catppuccin Mocha
+
+# Quick Terminal（どのアプリ上からも Ctrl + Option + Command + Space で上部レイヤー開閉）
+# ※初回は macOS の「システム設定 → プライバシーとセキュリティ → アクセシビリティ」で Ghostty を許可する
+keybind = global:ctrl+opt+cmd+space=toggle_quick_terminal
+quick-terminal-position = top
+quick-terminal-screen = mouse
+quick-terminal-autohide = true
+quick-terminal-space-behavior = move
+quick-terminal-animation-duration = 0.12
