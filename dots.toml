@@ -8,6 +8,7 @@ version = 1
 "config/ghostty" = "~/.config/ghostty"
 "config/mise" = "~/.config/mise"
 "bin/mac-tune" = "~/.local/bin/mac-tune"
+"launchd/com.gari8.mac-tune.plist" = "~/Library/LaunchAgents/com.gari8.mac-tune.plist"
 
 # [paths] is left at its defaults: brew/cli.Brewfile (formulae),
 # brew/gui.Brewfile (casks, mas apps) and config/mise/config.toml.
@@ -86,3 +87,20 @@ run = "git log --oneline -10"
 [cmd.tune]
 desc = "Optimize macOS TM exclusions, autostart, and caches (dots cmd tune [all|apply|status|clean|ue5|spotlight])"
 run = '"$DOTS_ROOT/bin/mac-tune" "$@"'
+
+[cmd.launchd]
+desc = "Reload dotfiles LaunchAgents (dots cmd launchd)"
+run = '''
+uid=$(id -u)
+for p in "$DOTS_ROOT"/launchd/*.plist; do
+  [ -f "$p" ] || continue
+  target="$HOME/Library/LaunchAgents/$(basename "$p")"
+  if [ ! -e "$target" ]; then
+    echo "Missing link: $target (run 'dots install' first)" >&2
+    exit 1
+  fi
+  launchctl bootout "gui/$uid" "$target" 2>/dev/null || true
+  launchctl bootstrap "gui/$uid" "$target"
+  echo "Loaded: $(basename "$p")"
+done
+'''
