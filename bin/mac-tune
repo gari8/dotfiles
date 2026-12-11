@@ -1,0 +1,420 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# mac-tune: Idempotent macOS maintenance for AI-heavy dev machines.
+# - Keeps source code (~/ghq, ~/dotfiles) & configs in Time Machine
+# - Excludes high-churn AI logs/caches/worktrees & UE5 derived caches from Time Machine
+# - Disables unwanted background autostart (Epic Games Launcher)
+# - Cleans regenerable dev caches & reports Spotlight/TM/RAM/Disk health
+
+DRY_RUN=0
+CMD="all"
+UE5_DIR=""
+
+usage() {
+  cat <<'EOF'
+Usage:
+  mac-tune [all] [--dry-run]            Run ALL optimizations (TM exclusions + UE5 all + Epic autostart + safe cache clean + status)
+  mac-tune apply [--dry-run]            Apply TM exclusions + UE5 all + Epic autostart (without cache clean)
+  mac-tune status                       Read-only diagnosis (Spotlight/TM CPU, RAM, Disk, AI log sizes, TM check)
+  mac-tune clean [--dry-run]            Clean safe regenerable caches (Homebrew, grype, go-build, t3code-updater)
+  mac-tune ue5 [all|<dir>] [--dry-run]  Exclude UE5 build/cache folders (Intermediate/Saved/DerivedDataCache/Binaries) from TM
+  mac-tune spotlight                    Print recommended Spotlight Privacy folders and open Spotlight Settings
+  mac-tune -h | --help                  Show this help
+EOF
+}
+
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    all|apply|status|clean|spotlight)
+      CMD="$1"
+      shift
+      ;;
+    ue5)
+      CMD="ue5"
+      shift
+      if [ "$#" -gt 0 ] && [[ "$1" != -* ]]; then
+        UE5_DIR="$1"
+        shift
+      else
+        UE5_DIR="all"
+      fi
+      ;;
+    --all)
+      UE5_DIR="all"
+      shift
+      ;;
+    -n|--dry-run)
+      DRY_RUN=1
+      shift
+      ;;
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    *)
+      echo "Unknown argument: $1" >&2
+      usage >&2
+      exit 1
+      ;;
+  esac
+done
+
+TM_EXCLUDE_TARGETS=(
+  # Claude logs / caches / scratch / runtimes
+  "$HOME/.claude/projects"
+  "$HOME/.claude/file-history"
+  "$HOME/.claude/uploads"
+  "$HOME/.claude/cache"
+  "$HOME/.claude/sessions"
+  "$HOME/.claude/shell-snapshots"
+  "$HOME/.claude/session-env"
+  "$HOME/.claude/telemetry"
+  "$HOME/.claude/backups"
+  "$HOME/Library/Application Support/Claude/Cache.noindex"
+  "$HOME/Library/Application Support/Claude/GPUCache"
+  "$HOME/Library/Application Support/Claude/GraphiteDawnCache"
+  "$HOME/Library/Application Support/Claude/Code Cache"
+  "$HOME/Library/Application Support/Claude/scratch-workspaces"
+  "$HOME/Library/Application Support/Claude/claude-code"
+  "$HOME/Library/Application Support/Claude/claude-code-fixed"
+  "$HOME/Library/Application Support/Claude/uv-runtime"
+  "$HOME/Library/Application Support/Claude/local-agent-mode-sessions"
+  "$HOME/Library/Logs/Claude"
+
+  # Codex logs / sessions / caches / temp / sqlite
+  "$HOME/.codex/sessions"
+  "$HOME/.codex/.tmp"
+  "$HOME/.codex/tmp"
+  "$HOME/.codex/cache"
+  "$HOME/.codex/sqlite"
+  "$HOME/.codex/logs_2.sqlite"
+  "$HOME/.codex/logs_2.sqlite-wal"
+  "$HOME/.codex/logs_2.sqlite-shm"
+  "$HOME/.codex/thread_history_1.sqlite"
+  "$HOME/.codex/thread_history_1.sqlite-wal"
+  "$HOME/.codex/thread_history_1.sqlite-shm"
+  "$HOME/.codex/generated_images"
+  "$HOME/.codex/computer-use"
+  "$HOME/.codex/visualizations"
+  "$HOME/.codex/shell_snapshots"
+  "$HOME/.codex/models_cache.json"
+  "$HOME/Library/Application Support/Codex/artifact-sessions"
+  "$HOME/Library/Application Support/Codex/component_crx_cache"
+  "$HOME/Library/Application Support/Codex/GraphiteDawnCache"
+  "$HOME/Library/Application Support/Codex/Cache"
+  "$HOME/Library/Application Support/Codex/Code Cache"
+  "$HOME/Library/Application Support/Codex/GPUCache"
+  "$HOME/Library/Logs/com.openai.codex"
+
+  # T3 Code & Antigravity logs / caches / worktrees
+  "$HOME/.t3/worktrees"
+  "$HOME/.t3/caches"
+  "$HOME/.t3/tools"
+  "$HOME/.t3/userdata/logs"
+  "$HOME/.t3/userdata/providers"
+  "$HOME/.t3/userdata/attachments"
+  "$HOME/.t3/userdata/server-browser"
+  "$HOME/.t3/userdata/shell-environment-cache.json"
+  "$HOME/Library/Application Support/t3code-v2/Cache"
+  "$HOME/Library/Application Support/t3code-v2/Code Cache"
+  "$HOME/Library/Application Support/t3code-v2/GraphiteDawnCache"
+  "$HOME/Library/Application Support/t3code-v2/GPUCache"
+
+  # UE5 shared DerivedDataCache & generic XDG cache
+  "$HOME/Library/Application Support/Epic/UnrealEngine/Common/DerivedDataCache"
+  "$HOME/.cache"
+)
+
+TM_KEEP_TARGETS=(
+  "$HOME/ghq"
+  "$HOME/dotfiles"
+  "$HOME/.claude/settings.json"
+  "$HOME/.codex/config.toml"
+  "$HOME/.t3/userdata/settings.json"
+  "$HOME/.gemini/config/skills"
+  "$HOME/.agents/skills"
+)
+
+apply_tm_exclusions() {
+  local paths=()
+  local p
+  for p in "$@"; do
+    [ -e "$p" ] && paths+=("$p")
+  done
+
+  if [ "${#paths[@]}" -eq 0 ]; then
+    echo "No existing target paths to exclude."
+    return 0
+  fi
+
+  if [ "$DRY_RUN" -eq 1 ]; then
+    echo "[dry-run] Would exclude ${#paths[@]} path(s) from Time Machine:"
+    printf '  %s\n' "${paths[@]}"
+    return 0
+  fi
+
+  # Use official Apple Foundation NSURLIsExcludedFromBackupKey (instant & identical to tmutil addexclusion)
+  local jxa
+  jxa='
+ObjC.import("Foundation");
+function run(argv) {
+  var ok = 0, fail = 0;
+  for (var i = 0; i < argv.length; i++) {
+    var url = $.NSURL.fileURLWithPath(argv[i]);
+    var err = Ref();
+    var res = url.setResourceValueForKeyError($.NSNumber.numberWithBool(true), $.NSURLIsExcludedFromBackupKey, err);
+    if (res) { ok++; } else {
+      fail++;
+      console.log("FAIL: " + argv[i] + " -> " + ObjC.unwrap(err[0].localizedDescription));
+    }
+  }
+  return "OK=" + ok + " FAIL=" + fail;
+}
+'
+  local res
+  res="$(osascript -l JavaScript -e "$jxa" -- "${paths[@]}")"
+  echo "TM exclusion applied: $res"
+
+  local excl_cnt=0
+  local bad=()
+  while IFS= read -r line; do
+    case "$line" in
+      \[Excluded\]*) excl_cnt=$((excl_cnt + 1)) ;;
+      "") ;;
+      *) bad+=("$line") ;;
+    esac
+  done < <(tmutil isexcluded "${paths[@]}")
+
+  echo "Verified Excluded: $excl_cnt/${#paths[@]}"
+  if [ "${#bad[@]}" -gt 0 ]; then
+    echo "WARNING: Unexpectedly still included:" >&2
+    printf '  %s\n' "${bad[@]}" >&2
+    return 1
+  fi
+}
+
+verify_keep_included() {
+  local existing=()
+  local p
+  for p in "${TM_KEEP_TARGETS[@]}"; do
+    [ -e "$p" ] && existing+=("$p")
+  done
+  [ "${#existing[@]}" -eq 0 ] && return 0
+
+  local bad=()
+  while IFS= read -r line; do
+    case "$line" in
+      \[Included\]*) ;;
+      "") ;;
+      *) bad+=("$line") ;;
+    esac
+  done < <(tmutil isexcluded "${existing[@]}")
+
+  if [ "${#bad[@]}" -gt 0 ]; then
+    echo "WARNING: Protected code/config path is EXCLUDED from Time Machine:" >&2
+    printf '  %s\n' "${bad[@]}" >&2
+    return 1
+  else
+    echo "Verified Protected (Included in TM): ${#existing[@]}/${#existing[@]} (~/ghq, ~/dotfiles, tool configs & skills)"
+  fi
+}
+
+disable_epic_autostart() {
+  local epic_plist="$HOME/Library/LaunchAgents/com.epicgames.launcher.plist"
+  if [ ! -f "$epic_plist" ]; then
+    echo "Epic LaunchAgent plist not present (OK)."
+    return 0
+  fi
+  if [ "$DRY_RUN" -eq 1 ]; then
+    echo "[dry-run] Would disable $epic_plist (RunAtLoad=false + launchctl disable)"
+    return 0
+  fi
+  local uid_num
+  uid_num="$(id -u)"
+  launchctl bootout "gui/$uid_num" "$epic_plist" 2>/dev/null || true
+  launchctl disable "gui/$uid_num/com.epicgames.launcher" 2>/dev/null || true
+  plutil -replace RunAtLoad -bool false "$epic_plist"
+  echo "Epic Games Launcher autostart: disabled (RunAtLoad=false)"
+}
+
+print_status() {
+  echo "=== Disk & Memory ==="
+  df -h / | tail -n 1
+  sysctl vm.swapusage
+  memory_pressure | grep -E "System-wide memory free" || true
+
+  echo "=== Spotlight & Time Machine CPU (cumulative) ==="
+  ps -eo pid,pcpu,pmem,time,comm | grep -E '(^ *PID|mds|mdworker|backupd|fseventsd)' | grep -v grep || true
+
+  echo "=== AI Tool Storage ==="
+  du -sh \
+    "$HOME/.codex" \
+    "$HOME/.claude" \
+    "$HOME/.t3" \
+    "$HOME/.cache" \
+    "$HOME/Library/Application Support/Claude" \
+    "$HOME/Library/Application Support/Codex" \
+    "$HOME/Library/Application Support/t3code-v2" 2>/dev/null | sort -hr || true
+
+  echo "=== TM Exclusion Summary ==="
+  local existing=()
+  local p
+  for p in "${TM_EXCLUDE_TARGETS[@]}"; do
+    [ -e "$p" ] && existing+=("$p")
+  done
+  if [ "${#existing[@]}" -gt 0 ]; then
+    local excl_cnt=0
+    local incl_cnt=0
+    while IFS= read -r line; do
+      case "$line" in
+        \[Excluded\]*) excl_cnt=$((excl_cnt + 1)) ;;
+        \[Included\]*) incl_cnt=$((incl_cnt + 1)) ;;
+      esac
+    done < <(tmutil isexcluded "${existing[@]}")
+    echo "AI/Cache targets: Excluded=$excl_cnt, Included=$incl_cnt (total ${#existing[@]})"
+  fi
+  verify_keep_included || true
+}
+
+run_clean() {
+  echo "=== Cleaning Safe Regenerable Caches ==="
+  local clean_dirs=(
+    "$HOME/Library/Caches/Homebrew"
+    "$HOME/Library/Caches/grype"
+    "$HOME/Library/Caches/t3code-updater"
+  )
+
+  if [ "$DRY_RUN" -eq 1 ]; then
+    echo "[dry-run] Would run: brew cleanup -s, go clean -cache, and remove:"
+    du -sh "${clean_dirs[@]}" "$HOME/Library/Caches/go-build" 2>/dev/null || true
+    return 0
+  fi
+
+  if command -v brew >/dev/null 2>&1; then
+    brew cleanup -s >/dev/null 2>&1 || true
+    echo "Cleaned: brew cleanup -s"
+  fi
+  if command -v go >/dev/null 2>&1; then
+    go clean -cache 2>/dev/null || true
+    echo "Cleaned: go clean -cache"
+  fi
+  for d in "${clean_dirs[@]}"; do
+    if [ -e "$d" ]; then
+      rm -rf "$d"
+      echo "Removed: $d"
+    fi
+  done
+  df -h / | tail -n 1
+}
+
+discover_ue5_projects() {
+  local roots=(
+    "$HOME/ghq"
+    "$HOME/Documents/Unreal Projects"
+    "$HOME/Unreal Projects"
+    "$HOME/Projects"
+  )
+  local existing_roots=()
+  local r
+  for r in "${roots[@]}"; do
+    [ -d "$r" ] && existing_roots+=("$r")
+  done
+  [ "${#existing_roots[@]}" -eq 0 ] && return 0
+
+  find "${existing_roots[@]}" -maxdepth 5 -name "*.uproject" -type f 2>/dev/null \
+    | while IFS= read -r up; do dirname "$up"; done \
+    | sort -u
+}
+
+run_ue5() {
+  local proj_dirs=()
+  if [ -z "$UE5_DIR" ] || [ "$UE5_DIR" = "all" ]; then
+    while IFS= read -r d; do
+      [ -n "$d" ] && proj_dirs+=("$d")
+    done < <(discover_ue5_projects)
+    if [ "${#proj_dirs[@]}" -eq 0 ]; then
+      echo "No *.uproject found under ~/ghq or ~/Documents/Unreal Projects."
+      return 0
+    fi
+    echo "=== UE5 Projects Detected (${#proj_dirs[@]}) ==="
+    printf '  - %s\n' "${proj_dirs[@]}"
+  else
+    proj_dirs+=("$(cd "$UE5_DIR" && pwd)")
+  fi
+
+  local ue5_targets=(
+    "$HOME/Library/Application Support/Epic/UnrealEngine/Common/DerivedDataCache"
+  )
+  local d
+  for d in "${proj_dirs[@]}"; do
+    ue5_targets+=(
+      "$d/Intermediate"
+      "$d/Saved"
+      "$d/DerivedDataCache"
+      "$d/Binaries"
+      "$d/.vs"
+    )
+  done
+
+  apply_tm_exclusions "${ue5_targets[@]}"
+  echo "Tip: Also add project Intermediate/Saved/DerivedDataCache (once generated by UE5) to Spotlight Privacy."
+}
+
+run_spotlight_guide() {
+  cat <<EOF
+Recommended Spotlight Privacy folders (keep ~/ghq & ~/dotfiles indexed for Finder search):
+  - $HOME/.codex
+  - $HOME/.claude
+  - $HOME/.t3
+  - $HOME/.cache
+  - $HOME/Library/Application Support/Claude
+  - $HOME/Library/Application Support/Codex
+  - $HOME/Library/Application Support/t3code-v2
+  - (optional) $HOME/Library/Developer/CoreSimulator
+
+Opening System Settings -> Spotlight...
+EOF
+  open "x-apple.systempreferences:com.apple.Spotlight-Settings.extension"
+}
+
+case "$CMD" in
+  all)
+    echo "=== 1. Time Machine Exclusions (AI Tools & Caches) ==="
+    apply_tm_exclusions "${TM_EXCLUDE_TARGETS[@]}"
+    verify_keep_included
+    echo "=== 2. UE5 Projects (Auto-Detected) ==="
+    UE5_DIR="all"
+    run_ue5
+    echo "=== 3. Autostart Guard ==="
+    disable_epic_autostart
+    echo "=== 4. Safe Cache Cleanup ==="
+    run_clean
+    echo "=== 5. Health Snapshot ==="
+    print_status
+    ;;
+  apply)
+    echo "=== 1. Time Machine Exclusions (AI Tools & Caches) ==="
+    apply_tm_exclusions "${TM_EXCLUDE_TARGETS[@]}"
+    verify_keep_included
+    echo "=== 2. UE5 Projects (Auto-Detected) ==="
+    UE5_DIR="all"
+    run_ue5
+    echo "=== 3. Autostart Guard ==="
+    disable_epic_autostart
+    echo "=== 4. Health Snapshot ==="
+    print_status
+    ;;
+  status)
+    print_status
+    ;;
+  clean)
+    run_clean
+    ;;
+  ue5)
+    run_ue5
+    ;;
+  spotlight)
+    run_spotlight_guide
+    ;;
+esac

@@ -7,6 +7,7 @@ version = 1
 "zsh/.zshrc" = "~/.zshrc"
 "config/ghostty" = "~/.config/ghostty"
 "config/mise" = "~/.config/mise"
+"bin/mac-tune" = "~/.local/bin/mac-tune"
 
 # [paths] is left at its defaults: brew/cli.Brewfile (formulae),
 # brew/gui.Brewfile (casks, mas apps) and config/mise/config.toml.
@@ -81,3 +82,7 @@ run = "git diff"
 [cmd.log]
 desc = "Show recent commits"
 run = "git log --oneline -10"
+
+[cmd.tune]
+desc = "Optimize macOS TM exclusions, autostart, and caches (dots cmd tune [all|apply|status|clean|ue5|spotlight])"
+run = '"$DOTS_ROOT/bin/mac-tune" "$@"'
