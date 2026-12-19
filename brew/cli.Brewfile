@@ -11,3 +11,4 @@ brew "mas"        # Mac App Store の CLI（gui.Brewfile の mas 行に必要。
 # 版を変えるときは tap の Formula/opencascade.rb を更新する（bottle が無いのでソースからビルドされる）
 tap "gari8/tap"
 brew "gari8/tap/opencascade"
+brew "uv"  # Python パッケージマネージャ（uv / uvx）
