@@ -12,3 +12,4 @@ brew "mas"        # Mac App Store の CLI（gui.Brewfile の mas 行に必要。
 tap "gari8/tap"
 brew "gari8/tap/opencascade"
 brew "uv"  # Python パッケージマネージャ（uv / uvx）
+brew "draw-things-cli"
