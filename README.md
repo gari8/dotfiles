@@ -80,6 +80,22 @@ push するには GitHub への認証が必要。SSH 鍵を作って GitHub に�
 
 `dots` 自体は mise ではなく `~/.local/bin/dots` に置く。更新は `dots upgrade --self`（`dots upgrade` の一覧にも出る）。
 
+### ローカル AI のモデル
+
+モデル本体は容量が大きいので、このリポジトリでは管理しない。`dots install` のあとに必要なものだけ取得する。
+
+```sh
+# 文章・コード（約 19GB）。先に Ollama アプリを起動しておく
+ollama pull muse-glimmer-1.5
+
+# OpenCode の既定モデル（上のモデルのコンテキストを 64K に広げた版。容量はほぼ増えない）
+printf 'FROM muse-glimmer-1.5\nPARAMETER num_ctx 65536\n' > /tmp/Modelfile
+ollama create muse-glimmer-code -f /tmp/Modelfile
+
+# 画像生成（約 11GB）。Draw Things アプリと共用
+draw-things-cli models ensure --model z_image_turbo_1.0_i8x.ckpt
+```
+
 ## この設定を取り込む（他の人向け）
 
 どの方法も、先に Command Line Tools・[Homebrew](https://brew.sh)・[dots](https://github.com/gari8/dotfiles-cli) を入れておく。
