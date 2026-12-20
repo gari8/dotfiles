@@ -17,3 +17,5 @@ cask "kicad"
 mas "Xcode", id: 497799835  # Unity の iOS / Mac ビルドに必要。容量が大きく時間がかかる
 cask "epic-games"
 cask "t3-code"
+cask "ollama-app"  # ローカル LLM の実行（ollama コマンドも入る）
+cask "draw-things"  # ローカル画像生成
