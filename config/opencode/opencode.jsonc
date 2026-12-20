@@ -1,0 +1,25 @@
+// OpenCode のグローバル設定（既定はローカルの Muse Glimmer）
+// muse-glimmer-code は、コンテキストを 64K に広げた muse-glimmer-1.5。新しい Mac では先に作る:
+//   ollama pull muse-glimmer-1.5
+//   printf 'FROM muse-glimmer-1.5\nPARAMETER num_ctx 65536\n' > /tmp/Modelfile && ollama create muse-glimmer-code -f /tmp/Modelfile
+// policies: Ollama が止まっているとき、OpenCode のクラウドモデルに切り替わらないようにする
+{
+  "$schema": "https://opencode.ai/config.json",
+  "model": "ollama/muse-glimmer-code:latest",
+  "providers": {
+    "ollama": {
+      "models": {
+        "muse-glimmer-code:latest": {
+          "limit": { "context": 65536, "output": 16384 },
+          "variants": [
+            { "id": "low", "settings": { "reasoningEffort": "low" } },
+            { "id": "high", "settings": { "reasoningEffort": "high" } }
+          ]
+        }
+      }
+    }
+  },
+  "policies": [
+    { "action": "provider.use", "resource": "opencode", "effect": "deny" }
+  ]
+}
