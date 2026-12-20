@@ -121,6 +121,9 @@ TM_EXCLUDE_TARGETS=(
   "$HOME/Library/Application Support/t3code-v2/GraphiteDawnCache"
   "$HOME/Library/Application Support/t3code-v2/GPUCache"
 
+  # Ollama models (re-downloadable, tens of GB)
+  "$HOME/.ollama/models"
+
   # UE5 shared DerivedDataCache & generic XDG cache
   "$HOME/Library/Application Support/Epic/UnrealEngine/Common/DerivedDataCache"
   "$HOME/.cache"
