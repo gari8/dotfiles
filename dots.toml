@@ -8,6 +8,8 @@ version = 1
 "config/ghostty" = "~/.config/ghostty"
 "config/mise" = "~/.config/mise"
 "config/opencode/opencode.jsonc" = "~/.config/opencode/opencode.jsonc"
+"config/t3code/settings.json" = "~/.t3/userdata/settings.json"
+"config/t3code/keybindings.json" = "~/.t3/userdata/keybindings.json"
 "bin/mac-tune" = "~/.local/bin/mac-tune"
 "launchd/com.gari8.mac-tune.plist" = "~/Library/LaunchAgents/com.gari8.mac-tune.plist"
 

@@ -1,0 +1,53 @@
+{
+  "providerModelPreferences": {
+    "antigravity": {
+      "hiddenModels": [],
+      "modelOrder": []
+    },
+    "claudeAgent": {
+      "hiddenModels": [],
+      "modelOrder": [
+        "claude-opus-5-5",
+        "claude-fable-5-2",
+        "claude-sonnet-5-5",
+        "claude-fable-5-1",
+        "claude-fable-5",
+        "claude-opus-5",
+        "claude-opus-4-8",
+        "claude-opus-4-7",
+        "claude-opus-4-6",
+        "claude-opus-4-5",
+        "claude-sonnet-5",
+        "claude-sonnet-4-6",
+        "claude-haiku-5-5",
+        "claude-haiku-4-5"
+      ]
+    }
+  },
+  "projectSettingsFolded": true,
+  "providerDisplayNamesMigrated": true,
+  "deviceOnboardingCompleted": true,
+  "githubStarPromptDismissed": true,
+  "idleCompaction": "onReturn",
+  "disabledAgentMcpServers": [
+    "plugin:discord:discord"
+  ],
+  "providerInstances": {
+    "antigravity": {
+      "driver": "antigravity",
+      "enabled": true
+    },
+    "codex": {
+      "driver": "codex",
+      "usageAccess": "allowed"
+    },
+    "claudeAgent": {
+      "driver": "claudeAgent",
+      "usageAccess": "allowed"
+    },
+    "opencode": {
+      "driver": "opencode",
+      "enabled": true
+    }
+  }
+}
